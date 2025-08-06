@@ -8,9 +8,9 @@ public class JournalEntry
 {
     public String Title { get; init; }
 
-    public JournalTime Dates { get; init; }
+    public IJournalDateSpan Dates { get; init; }
 
-    public JournalEntry(JournalTime dates, String title)
+    public JournalEntry(IJournalDateSpan dates, String title)
     {
         this.Dates = dates;
         this.Title = title;
@@ -20,6 +20,182 @@ public class JournalEntry
 public enum JournalScope
 {
     YEARS, YEAR, SEASONS, SEASON, MONTHS, MONTH, WEEKS, WEEK, DAYS, DAY
+}
+
+/// <summary>
+/// The basic date fields. 
+/// </summary>
+public enum DateField
+{
+    Era,
+    Year,
+    Season,
+    Month,
+    Week,
+    Day
+}
+
+public class JournalField(string name, DateField field)
+{
+    /// <summary>
+    /// The name of the journal field. 
+    /// </summary>
+    public string Name { get; init; } = name;
+
+    /// <summary>
+    /// The simple field of the journal field. 
+    /// </summary>
+    public DateField Field { get; init; } = field;
+}
+
+public class SimpleField(string name, DateField field) : JournalField(name, field)
+{
+
+    public int CompareTo(SimpleField other)
+    {
+        return this.Field.CompareTo(other.Field);
+    }
+
+    public int CompareTo(CompoundField other)
+    {
+        return -other.CompareTo(this);
+    }
+}
+
+public class CompoundField : JournalField
+{
+    /// <summary>
+    /// Check date fields.
+    /// </summary>
+    /// <param name="fields">The tested date fields.</param>
+    /// <returns>A valid date fields.</returns>
+    /// <exception cref="ArgumentException">The fields contained an invalid value, or was empty.</exception>
+    public static Collection<DateField> CheckFields(Collection<DateField> fields, string message = "Invalid fields")
+    {
+        if (fields.Count < 1)
+        {
+            throw new ArgumentException(message, nameof(fields), new ArgumentOutOfRangeException(nameof(fields), "At least one field required"));
+        }
+        return fields.Aggregate<DateField, Collection<DateField>>([],
+        (Results, field) =>
+        {
+            if (Results.Count > 0)
+            {
+                if (Results[-1].CompareTo(field) < 0)
+                {
+                    throw new ArgumentException(message, nameof(fields), new ArgumentException("Not in order", Results.Count.ToString()));
+                }
+            }
+            Results.Add(field);
+            return Results;
+        });
+
+    }
+
+    /// <summary>
+    /// Check simple fields.
+    /// </summary>
+    /// <param name="fields">The tested simple fields.</param>
+    /// <returns>A valid list of simple fields.</returns>
+    /// <exception cref="ArgumentException">The fields contained an invalid value, or was empty.</exception>
+    public static Collection<SimpleField> CheckFields(Collection<SimpleField> fields, string message = "Invalid fields")
+    {
+        if (fields.Count < 1)
+        {
+            throw new ArgumentException(message, nameof(fields), new Exception("At least one field required"));
+        }
+        return fields.Aggregate<SimpleField, Collection<SimpleField>>([],
+        (Results, field) =>
+        {
+            if (Results.Count > 0)
+            {
+                if (Results[-1].CompareTo(field) >= 0)
+                {
+                    throw new ArgumentException(message, nameof(fields), new ArgumentException("Not in order", Results.Count.ToString()));
+                }
+            }
+            Results.Add(field);
+            return Results;
+        });
+    }
+
+    public Collection<SimpleField> Fields { get; init; }
+
+    CompoundField(string name, Collection<SimpleField> fields) : base(name, CheckFields(fields)[-1].Field)
+    {
+        this.Fields = fields;
+    }
+
+    public int CompareTo(DateField field)
+    {
+        int result = this.Field.CompareTo(field);
+        return result == 0 && this.Fields.Count > 0 ? -1 : result;
+    }
+
+    public int CompareTo(SimpleField other)
+    {
+        int result = this.Field.CompareTo(other);
+        if (result == 0)
+        {
+            return this.Fields.Count > 1 ? 1 : -1;
+        }
+        else
+        {
+            return result;
+        }
+    }
+
+    public int CompareTo(CompoundField other)
+    {
+        return CompareTo(other.Fields);
+    }
+
+    public int CompareTo(Collection<SimpleField> other)
+    {
+        int index = this.Fields.Count, otherIndex = other.Count;
+        if (otherIndex == 0)
+            return -1;
+
+        int comparison = 0;
+        SimpleField thisKey, otherKey;
+        while (comparison == 0 && index >= 0 && otherIndex >= 0)
+        {
+            thisKey = this.Fields[index];
+            otherKey = other[otherIndex];
+            comparison = thisKey.CompareTo(otherKey);
+            if (comparison == 0)
+            {
+                index--;
+                otherIndex--;
+            }
+        }
+        if (comparison == 0)
+        {
+            if (index >= 0)
+            {
+                /// The current has smaller scope 
+                return 1;
+            }
+            else if (otherIndex >= 0)
+            {
+                /// The other has smaller scope.
+                return -1;
+            }
+        }
+        return comparison;
+    }
+}
+
+/// <summary>
+/// Structure storing jounral date.
+/// </summary>
+/// <param name="year">The canonical year.</param>
+/// <param name="dayOfYear">The canonical day of year.</param>
+public struct JournalDateStruct(int year, int dayOfYear)
+{
+    public int CanonicalYear = year;
+
+    public int CanonicalDayOfYear = dayOfYear;
 }
 
 public interface IJournalTemporal : IComparable<IJournalTemporal>
@@ -33,6 +209,16 @@ public interface IJournalTemporal : IComparable<IJournalTemporal>
     /// The canonical day of year of the journal date. Day 1 is 1st of January. 
     /// </summary>
     public int CanonicalDayOfYear { get; init; }
+
+    /// <summary>
+    /// Convert journal temporal to date structure.
+    /// </summary>
+    /// <returns>The journal date structure of the current journal temporal.</returns>
+    public JournalDateStruct ToJournalDateStruct()
+    {
+        return new JournalDateStruct(this.CanonicalYear, this.CanonicalDayOfYear);
+    }
+
 }
 
 public interface IJournalDate : IJournalTemporal, IComparable<IJournalDate>, IComparable
@@ -95,7 +281,7 @@ public interface IJournalDate : IJournalTemporal, IComparable<IJournalDate>, ICo
         {
             return this.CompareTo(jdate);
         }
-        else if (other is JournalTime jtime)
+        else if (other is IJournalDateSpan jtime)
         {
             if (jtime.Scope == JournalScope.DAY)
             {
@@ -119,7 +305,7 @@ public interface IJournalDate : IJournalTemporal, IComparable<IJournalDate>, ICo
     }
 }
 
-public interface JournalTime : IComparable<JournalTime>
+public interface IJournalDateSpan : IComparable<IJournalDateSpan>
 {
     public static int CompareDate(IJournalDate? left, IJournalDate? right)
     {
@@ -140,12 +326,12 @@ public interface JournalTime : IComparable<JournalTime>
         return date is not null && !this.Empty && this.Start.CompareTo(date) <= 0 && this.End is not null && date.CompareTo(this.End) <= 0;
     }
 
-    public bool Contains(JournalTime? other)
+    public bool Contains(IJournalDateSpan? other)
     {
         return !this.Empty && other is not null && this.Contains(other.Start) && this.Contains(other.End);
     }
 
-    public static int Compare(JournalTime? left, IJournalDate? right)
+    public static int Compare(IJournalDateSpan? left, IJournalDate? right)
     {
         if (left is null || left.Empty)
         {
@@ -161,7 +347,7 @@ public interface JournalTime : IComparable<JournalTime>
         }
     }
 
-    public static int Compare(JournalTime? left, JournalTime? right)
+    public static int Compare(IJournalDateSpan? left, IJournalDateSpan? right)
     {
         if (left is null || left.Empty)
         {
@@ -235,13 +421,13 @@ public interface JournalTime : IComparable<JournalTime>
     }
 
     /// <inheritdoc cref="IComparable.CompareTo(object?)"/>
-    public new int CompareTo(JournalTime other)
+    public new int CompareTo(IJournalDateSpan other)
     {
         return Compare(this, other);
     }
 }
 
-public class ViewOrder : IComparer<JournalTime>
+public class ViewOrder : IComparer<IJournalDateSpan>
 {
 
     public int Compare(IJournalDate? x, IJournalDate? y)
@@ -258,7 +444,7 @@ public class ViewOrder : IComparer<JournalTime>
         }
     }
 
-    public int Compare(JournalTime? x, JournalTime? y)
+    public int Compare(IJournalDateSpan? x, IJournalDateSpan? y)
     {
         if (x is null)
         {
@@ -306,9 +492,9 @@ public class ViewOrder : IComparer<JournalTime>
     }
 }
 
-public class ExecutionOrder : IComparer<JournalTime>
+public class ExecutionOrder : IComparer<IJournalDateSpan>
 {
-    public int Compare(JournalTime? x, JournalTime? y)
+    public int Compare(IJournalDateSpan? x, IJournalDateSpan? y)
     {
 
         throw new NotImplementedException();
@@ -322,17 +508,17 @@ public class ExecutionOrder : IComparer<JournalTime>
 public class Journal
 {
 
-    public static IComparer<JournalTime> DefaultViewOrder { get; } = new ViewOrder();
+    public static IComparer<IJournalDateSpan> DefaultViewOrder { get; } = new ViewOrder();
 
-    public static IComparer<JournalTime> DefaultExecutionOroder { get; } = new ExecutionOrder();
+    public static IComparer<IJournalDateSpan> DefaultExecutionOroder { get; } = new ExecutionOrder();
 
-    IComparer<JournalTime> ViewOrder { get; init; }
+    IComparer<IJournalDateSpan> ViewOrder { get; init; }
 
-    IComparer<JournalTime> ExecutionOrder { get; init; }
+    IComparer<IJournalDateSpan> ExecutionOrder { get; init; }
 
     Collection<JournalEntry> Entries { get; init; } = [];
 
-    public Journal(IComparer<JournalTime> historyOrder, IComparer<JournalTime> executionOrder)
+    public Journal(IComparer<IJournalDateSpan> historyOrder, IComparer<IJournalDateSpan> executionOrder)
     {
         this.ViewOrder = historyOrder;
         this.ExecutionOrder = executionOrder;
@@ -364,10 +550,10 @@ public class Journal
     /// <param name="insert">Do we seek order preserving insertion index.</param>
     /// <returns>The index containing the item as a non-negative value, or -1 - insertionIndex.</returns>
     public static int BinarySearch(Collection<JournalEntry> entries, JournalEntry seeked, int start = 0, int? end = null,
-    IComparer<JournalTime>? comparer = null, bool insert = false)
+    IComparer<IJournalDateSpan>? comparer = null, bool insert = false)
     {
         int s = start, lastI = end ?? entries.Count, e = lastI;
-        IComparer<JournalTime> compare = comparer ?? new ViewOrder();
+        IComparer<IJournalDateSpan> compare = comparer ?? new ViewOrder();
         while (s < e)
         {
             int i = (s + e) / 2;
